@@ -1,0 +1,8 @@
+{
+  "appId": "com.shop.jard",
+  "appName": "جرد المحل",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
