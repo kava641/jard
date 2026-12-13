@@ -1246,25 +1246,25 @@ function saveSettings(){
   save();closeModal();toast('تم الحفظ','success');render();
 }
 
-/* ========== BACKUP & RESTORE (New Reliable Method) ========== */
+/* ========== BACKUP & RESTORE (Android WebView Compatible) ========== */
 function openBackupModal() {
   const html = `
     <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
       <div class="modal-sheet">
         <h2>📤 النسخ الاحتياطي</h2>
         <p style="font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.6">
-          اختر الطريقة المناسبة لك. <b>طريقة النص مضمونة 100%</b> وتعمل على جميع الأجهزة.
+          اختر الطريقة المناسبة لك. <b>طريقة النص مضمونة 100%</b> وتعمل على جميع هواتف الأندرويد.
         </p>
         <div style="display:flex;flex-direction:column;gap:10px">
-          <button class="btn secondary" style="padding:16px;flex-direction:column;gap:6px" onclick="exportDataFile()">
-            <span style="font-size:24px">📁</span> 
-            <span>مشاركة كملف (للموبايل)</span>
-            <small style="font-size:10px;opacity:0.7;font-weight:400">يفتح قائمة (واتساب، حفظ في الملفات)</small>
-          </button>
           <button class="btn" style="padding:16px;flex-direction:column;gap:6px;background:var(--primary-dark)" onclick="exportDataText()">
             <span style="font-size:24px">📋</span> 
             <span>نسخ كنص (مضمون 100%)</span>
-            <small style="font-size:10px;opacity:0.7;font-weight:400">يعرض الكود لنسخه في الملاحظات</small>
+            <small style="font-size:10px;opacity:0.85;font-weight:400">ينسخ البيانات فوراً لحفظها في الملاحظات أو واتساب</small>
+          </button>
+          <button class="btn secondary" style="padding:16px;flex-direction:column;gap:6px" onclick="exportDataFile()">
+            <span style="font-size:24px">📁</span> 
+            <span>مشاركة / حفظ كملف</span>
+            <small style="font-size:10px;opacity:0.7;font-weight:400">يحاول إرسال ملف JSON (ويفتح النص تلقائياً إذا لم يدعمه الهاتف)</small>
           </button>
         </div>
         <div class="modal-actions" style="margin-top:16px">
@@ -1276,37 +1276,9 @@ function openBackupModal() {
 }
 
 async function exportDataFile() {
+  const dataStr = JSON.stringify(state, null, 2);
+  const fileName = `backup-${todayStr()}.json`;
   try {
-    const dataStr = JSON.stringify(state, null, 2);
-    const fileName = `backup-${todayStr()}.json`;
-
-    // 1. إذا كنا داخل التطبيق (Capacitor)
-    if (window.Capacitor && window.Capacitor.isNativePlatform()) {
-      const { Filesystem, Directory, Encoding } = Capacitor.Plugins;
-      const { Share } = Capacitor.Plugins;
-
-      // كتابة الملف في ذاكرة التخزين المؤقت المؤقتة (لا تحتاج أذونات)
-      const result = await Filesystem.writeFile({
-        path: fileName,
-        data: dataStr,
-        directory: Directory.Cache,
-        encoding: Encoding.UTF8
-      });
-
-      // فتح قائمة المشاركة الأصلية
-      await Share.share({
-        title: 'نسخة احتياطية - جرد المحل',
-        text: 'ملف النسخة الاحتياطية لبيانات المحل',
-        url: result.uri,
-        dialogTitle: 'حفظ أو مشاركة النسخة الاحتياطية'
-      });
-
-      toast('تم تجهيز النسخة للمشاركة ✓', 'success');
-      closeModal();
-      return;
-    }
-
-    // 2. إذا كنا في المتصفح (للتجربة)
     if (navigator.canShare) {
       const file = new File([dataStr], fileName, { type: 'application/json' });
       if (navigator.canShare({ files: [file] })) {
@@ -1315,23 +1287,27 @@ async function exportDataFile() {
           title: 'نسخة احتياطية - جرد المحل',
           text: 'ملف النسخة الاحتياطية لبيانات المحل'
         });
-        toast('تم تجهيز النسخة للمشاركة ✓', 'success');
+        toast('تمت مشاركة الملف بنجاح ✓', 'success');
         closeModal();
         return;
       }
     }
-    
-    // 3. في حال فشل كل شيء
-    const blob = new Blob([dataStr], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = fileName;
-    a.click();
-    toast('تم التصدير', 'success');
-    closeModal();
+    if (navigator.share) {
+      await navigator.share({
+        title: fileName,
+        text: dataStr
+      });
+      toast('تمت مشاركة النسخة بنجاح ✓', 'success');
+      closeModal();
+      return;
+    }
+    toast('تطبيق الأندرويد يمنع تنزيل الملفات مباشرة — تم فتح النسخ النصي ✓', 'success');
+    exportDataText();
   } catch (error) {
+    if (error && error.name === 'AbortError') return;
     console.error(error);
-    toast('حدث خطأ، جرب النسخ كنص', 'error');
+    toast('تعذرت المشاركة المباشرة — تم فتح النسخ النصي البديل', 'error');
+    exportDataText();
   }
 }
 
@@ -1341,7 +1317,7 @@ function exportDataText() {
     <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
       <div class="modal-sheet">
         <h2>📋 نسخ النسخة الاحتياطية</h2>
-        <p style="font-size:12px;color:var(--muted);margin-bottom:10px">انسخ هذا النص واحفظه في تطبيق الملاحظات أو أرسله لنفسك على واتساب.</p>
+        <p style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5">اضغط <b>«نسخ النص»</b> ثم الصقه في تطبيق الملاحظات أو أرسله لنفسك على واتساب.</p>
         <textarea id="exportTextArea" class="code-area" readonly>${dataStr}</textarea>
         <div class="modal-actions">
           <button class="btn outline" onclick="closeModal()">إغلاق</button>
@@ -1352,15 +1328,29 @@ function exportDataText() {
   document.getElementById('modal').innerHTML = html;
 }
 
-function copyExportText() {
+async function copyExportText() {
   const textarea = document.getElementById('exportTextArea');
   if (!textarea) return;
-  textarea.select();
-  textarea.setSelectionRange(0, 99999);
+  const text = textarea.value;
   try {
-    document.execCommand('copy');
-    toast('تم نسخ النص بنجاح ✓', 'success');
-    closeModal();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      toast('تم نسخ النص بالكامل بنجاح ✓', 'success');
+      closeModal();
+      return;
+    }
+  } catch (e) {}
+  textarea.focus();
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+  try {
+    const ok = document.execCommand('copy');
+    if (ok) {
+      toast('تم نسخ النص بالكامل بنجاح ✓', 'success');
+      closeModal();
+    } else {
+      toast('يرجى تحديد النص ونسخه يدوياً', 'error');
+    }
   } catch (err) {
     toast('حدث خطأ، يرجى النسخ يدوياً', 'error');
   }
@@ -1381,7 +1371,7 @@ function openRestoreModal() {
             <span>لصق نص</span>
           </button>
         </div>
-        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importDataFile(event)">
+        <input type="file" id="importFile" accept=".json,application/json,text/plain,*/*" style="display:none" onchange="importDataFile(event)">
         <div class="modal-actions" style="margin-top:16px">
           <button class="btn outline" onclick="closeModal()">إلغاء</button>
         </div>
@@ -1522,3 +1512,4 @@ function toast(msg,type=''){
 </script>
 </body>
 </html>
+
